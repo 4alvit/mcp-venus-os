@@ -26,7 +26,7 @@ SHA = "a" * 40
 
 def complete() -> dict[str, Any]:
     """Load a reduced upstream report, independent of the guard's expected values."""
-    fixture = Path(__file__).parent / "fixtures" / "scorecard-v5.6.0.json"
+    fixture = Path(__file__).parent / "fixtures" / "scorecard-v5.7.0.json"
     result: dict[str, Any] = json.loads(fixture.read_text())
     return result
 
@@ -143,7 +143,7 @@ class ScorecardJSONTests(unittest.TestCase):
             ("repo", {"name": "github.com/other/repo", "commit": SHA}),
             ("repo", {"name": f"github.com/{REPO}", "commit": "b" * 40}),
             ("scorecard", {"version": "v9.0.0", "commit": "b" * 40}),
-            ("scorecard", {"version": "v5.6.0", "commit": "b" * 40}),
+            ("scorecard", {"version": "v5.7.0", "commit": "b" * 40}),
             (
                 "scorecard",
                 {"version": "v5.5.0", "commit": "c395761df6afe1a69e476bc60a013a94bcbc153f"},
