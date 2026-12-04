@@ -27,7 +27,10 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "websockets>=17.4",
     "asyncssh>=2.24.0",
-    "cryptography>=39.0",
+    # Keep below 51: cryptography 51 deprecates DSA, and asyncssh 2.24.2 still
+    # imports it, which the error-on-warning test run treats as a failure.
+    # Raise this once asyncssh stops relying on the deprecated DSA helpers.
+    "cryptography>=39.0,<51",
 ]
 
 [project.scripts]
