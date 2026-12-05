@@ -26,7 +26,7 @@
   "visibility": "public",
   "single_entry_ci": true,
   "coverage": {
-    "toolkit_ref": "f482ec0d39807db73de4b3913b3ccc5f855f47d3",
+    "toolkit_ref": "53886319e9b76f38db26e6257d19c4f3a7c7547b",
     "reports": [
       {
         "name": "python",
@@ -109,7 +109,7 @@
     }
   ],
   "fuzzing": {
-    "toolkit_ref": "f482ec0d39807db73de4b3913b3ccc5f855f47d3"
+    "toolkit_ref": "53886319e9b76f38db26e6257d19c4f3a7c7547b"
   },
   "toolkit_revision": "d55d9899310c9fb068fbdb36cdc42cc3f539d41c",
   "change_scope": {
