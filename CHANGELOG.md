@@ -5,9 +5,185 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.12]
+## [0.2.23] - 2026-11-26
 
 ### Security
+
+- Move the pinned CodeQL analysis actions to v4.39.5 and the cosign installer used by the release pipeline to v4.1.4, keeping every reusable workflow on its reviewed commit.
+- No application code, runtime dependency or packaging input changed since 0.2.22.
+
+### Changed
+
+- Point the coverage and fuzzing toolkit references in `.release-policy.json` at the current reviewed toolkit commit.
+
+### Upgrade
+
+Use the existing package or container update procedure, preserving local configuration and credentials. Python 3.11 remains the minimum, the MCP tool surface, authentication and device-write safeguards are unchanged, and no data or configuration migration is required. Publishing this release does not deploy it or establish live-device acceptance.
+
+## [0.2.22]
+
+### Security
+
+- Require websockets 17.4 or newer and update the frozen runtime dependency to 17.4, addressing [GHSA-6m5v-9gmr-5665](https://github.com/python-websockets/websockets/security/advisories/GHSA-6m5v-9gmr-5665). FastMCP's server extra includes this dependency; the explicit floor also protects wheel and source installs that resolve dependencies without the lockfile.
+- The upstream fix bounds fragmented whole-message receives in the websockets asyncio, sync and legacy implementations. It does not add a fragment-count limit to Uvicorn's separate Sans-I/O message assembler. This application continues to expose MCP over HTTP or stdio, without adding a WebSocket endpoint.
+
+### Upgrade
+
+Use the existing package or container update procedure, preserving local configuration and credentials. Python 3.11 remains the minimum. Authentication, session limits and device-write safeguards are unchanged. Publishing this release does not deploy it or establish live-device acceptance.
+
+## [0.2.21]
+
+### Changed
+
+- Update the FastMCP dependency set to Authlib 1.9.1 and dnspython 2.9.0.
+- Preserve the server's existing static bearer-token authentication configuration.
+
+### Upgrade
+
+Use the existing package or container update procedure, preserving local configuration and credentials. Retain the previous immutable artifacts for rollback. Deployments that add their own Authlib OAuth integration should review its stricter client, nonce and request-object validation before upgrading. Publishing the release does not deploy it.
+
+### Security
+
+- Authlib 1.9.1 includes upstream OAuth/OIDC and JWT validation fixes. The installed dependency is updated; the application's static-token server configuration is not evidence that the affected OAuth flows were reachable here.
+- dnspython 2.9.0 fixes excessive CPU consumption when parsing untrusted DNS messages ([GHSA-45c3-73f7-pv4m](https://github.com/rthalley/dnspython/security/advisories/GHSA-45c3-73f7-pv4m)). Existing dependency, source and release checks remain required.
+
+## [0.2.20] - 2026-10-25
+
+### Changed
+
+- Require FastMCP 3.4.10 or newer and update the locked FastMCP and FastMCP Slim runtime dependencies together from 3.4.5 to 3.4.10. The wheel dependency floor also requires package installers to replace older, already-installed FastMCP versions.
+- Refresh pinned CI Actions while preserving the shared fuzz workflow's configured runner fallback. Update its workflow, runtime input and release policy together to prevent future pin drift.
+
+### Upgrade
+
+Install the new package or container through the existing release procedure and restart the server. Preserve connection settings, credentials and hardware-write permissions, and retain the previous immutable artifacts for rollback. Publishing the beta does not deploy it or establish live-device acceptance.
+
+### Security
+
+Include the [FastMCP 3.4.10 authorization fixes](https://github.com/PrefectHQ/fastmcp/releases/tag/v3.4.10), which recheck transformed components and prevent a denied resource from being served through a matching template, together with the preceding 3.4.x security patches. Existing MCP session limits and device-write safeguards remain enabled.
+
+## [0.2.19]
+
+### Changed
+
+- Require OpenTelemetry API 1.45.1 or newer and refresh its runtime lock.
+- Add inbound metadata regression checks for normal, boundary-size and oversized tracestate values.
+
+### Upgrade
+
+Install the new package or container through the existing release procedure. Preserve local configuration and credentials, and retain the previous immutable artifacts for rollback. Publishing this release does not deploy it.
+
+### Security
+
+Fix [GHSA-xcq7-p3pf-p88h](https://github.com/open-telemetry/opentelemetry-python/security/advisories/GHSA-xcq7-p3pf-p88h), an availability issue caused by unbounded tracestate parsing in OpenTelemetry API through 1.45.0. MCP request metadata is parsed by FastMCP even when no telemetry exporter is configured. The patched parser bounds oversized metadata while retaining valid parent trace context.
+
+## [0.2.18] - 2026-10-22
+
+### Fixed
+
+- Ignore malformed MQTT tank topics during discovery so an unrelated publisher cannot break tank reads. Explicit positive instances read their own cached level directly; discovery keeps numerically sorted, unique canonical tank instances.
+
+### Upgrade
+
+Restart the server after installing the new package. No configuration change is required for canonical `tank/<instance>/Level` publishers. Tank instance identifiers must use nonnegative ASCII decimal integers without signs or leading zeroes (except `0`); malformed aliases are ignored. Freshness reporting and single/multiple-tank response shapes are unchanged. Retain the previous immutable package for rollback.
+
+### Security
+
+- Update the locked development tools to filelock 4.2.1 and virtualenv 21.14.13, addressing CVE-2026-112940 and CVE-2026-115586. Application dependencies and required security checks are unchanged.
+
+Malformed companion-topic identifiers no longer cause an uncaught conversion error that prevents valid tank reads. Update certifi to 2026.10.19 in the application and build-tool locks to remove a compromised CA trust chain, and retain the earlier activation/launcher fixes through virtualenv 21.14.13 with packaging 26.3. Hardware-write permissions and transport authentication are unchanged. Offline checks do not establish live-device acceptance.
+
+## [0.2.17] - 2026-10-18
+
+### Changed
+
+- Update the grouped GitHub Actions dependencies while preserving container, security and release validation.
+
+### Upgrade
+
+Preserve installation-specific configuration and retain the previous immutable release for rollback. Required CI and source-bound RC qualification remain enabled. Publishing this release does not deploy it to an installation or establish hardware acceptance.
+
+### Security
+
+Session bounds, device-write protections and mandatory security checks remain enabled. No new runtime security fix is claimed.
+
+## [0.2.16] - 2026-10-17
+
+### Changed
+
+- Link the shared illustrated RC fuzzing process and result guides; these documentation links were added after the published v0.2.15 source.
+
+### Upgrade
+
+This documentation release preserves runtime behavior and configuration from 0.2.15, including its MCP session-retention fix. Preserve device permissions and connection settings and retain the previous package for rollback.
+
+### Security
+
+No new runtime security fix is claimed. Existing session limits, hardware write protections and source-bound RC fuzzing remain required; physical device acceptance is separate.
+
+## [0.2.15] - 2026-10-16
+
+### Security
+
+Require MCP Python SDK 1.30.0 or newer within the compatible 1.x series to fix
+unbounded stateful HTTP session retention (CVE-2026-59951 /
+[GHSA-84m7-p3x7-pcfv](https://github.com/advisories/GHSA-84m7-p3x7-pcfv)).
+The locked FastMCP version remains 3.4.5. HTTP regression tests exercise session
+capacity, deletion, expiry and rejected opening requests without device access.
+
+### Upgrade
+
+Replace the container or upgrade the Python package, preserving configuration.
+HTTP clients must reconnect after a server restart or an expired session. The
+SDK now expires idle sessions after 30 minutes and limits simultaneous sessions
+to 10,000; a full pool returns HTTP 503. Stdio operation and hardware write
+safety settings are unchanged. Continue requiring authentication and restricting
+endpoint access.
+
+## [0.2.14] - 2026-10-14
+
+### Changed
+
+- Validate each public release candidate with bounded, network-isolated fuzz campaigns against its exact source revision.
+- Require positive engine execution counts, instrumented production code and validated seed corpora; retain source-bound reports and diagnostic evidence.
+- Run deterministic seed and configuration checks in ordinary CI without starting mutation campaigns on betas.
+
+### Upgrade
+
+Use the existing installation procedure, preserve local configuration and keep the previous accepted package for rollback. This maintenance release updates release validation and does not change the application configuration format. Deployment and applicable device or integration acceptance remain separate from publication.
+
+### Security
+
+RC publication rejects absent or invalid source-bound fuzz reports. The fuzz runner bounds corpus paths, file types and size. No application vulnerability or new target-device acceptance is claimed by these tooling changes.
+
+## [0.2.13] - Development line
+
+### Maintenance
+
+- Require bounded fuzzing on public release candidates, with source-bound reports and retained diagnostics; beta and ordinary CI do not run mutation campaigns.
+- Reject numeric hardware-contract and write values that exceed the finite hardware range.
+
+### Upgrade
+
+Use the documented update procedure and retain local configuration. Automated tests do not establish target-device acceptance.
+
+### Security
+
+Release qualification now requires isolated fuzzing against the candidate source. Report findings through SECURITY.md.
+
+## [0.2.12]
+
+### Changed
+
+- Make the full multi-platform runnable OCI archive repeatable for the same
+  reviewed source and frozen plan. Preserve the original build attestations in
+  a separate required provenance file, including their truthful per-run dates.
+
+### Security
+
+- Verify captured signature-control bytes consistently and reject nonregular
+  files and aliases. Release verification binds the required OCI/provenance pair
+  to the signed inventory, reviewed source, frozen plan and both platforms.
 
 - Reject boolean, non-finite and nonnumeric readbacks when confirming numeric
   hardware writes; a fresh `true` echo no longer confirms a requested mode `1`.
@@ -42,6 +218,12 @@ so a server offering several keys can still use its trusted RSA/SHA-2 key.
 Update obsolete SSH server software instead of disabling verification.
 
 ### Upgrade
+
+For new container candidates, retain both `mcp-venus-os-container.oci.tar` and
+`mcp-venus-os-container.provenance.json` with the full release asset set. Follow
+`docs/release-signatures.md` using the reviewed verifier; the sidecar is required
+for provenance verification. The packaging change requires a new RC after RC1
+and the normal release acceptance before stable promotion.
 
 Keep current limits finite and non-negative, and keep SoC bounds within 0–100
 with the minimum no greater than the maximum. Existing normal numeric environment

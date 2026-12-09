@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "language": "python",
+  "setup": [
+    [
+      "python3",
+      "-m",
+      "venv",
+      ".fuzz-venv"
+    ],
+    [
+      ".fuzz-venv/bin/python",
+      "-m",
+      "pip",
+      "install",
+      "--require-hashes",
+      "--only-binary=:all:",
+      "-r",
+      ".github/requirements-fuzz.txt"
+    ]
+  ],
+  "targets": [
+    {
+      "name": "contract",
+      "engine": "atheris",
+      "command": [
+        ".fuzz-venv/bin/python",
+        "fuzz/fuzz_contract.py",
+        "-max_len=4096"
+      ],
+      "seconds": 60,
+      "corpus": "fuzz/corpus/contract",
+      "instrumentation": [
+        {
+          "module": "mcp_venus_os.hardware_contracts",
+          "functions": [
+            "HardwareWriteContract.validate_scope",
+            "validate_hardware_write"
+          ]
+        }
+      ]
+    }
+  ],
+  "preflight-paths": [
+    ".github/requirements-fuzz.in",
+    "Dockerfile",
+    "fuzz",
+    "pyproject.toml",
+    "src",
+    "uv.lock"
+  ]
+}

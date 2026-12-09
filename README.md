@@ -1,5 +1,7 @@
 # MCP Venus OS
 
+[![Fuzzing: RC only](https://img.shields.io/badge/Fuzzing-RC%20only-blue)](docs/fuzzing.md)
+
 ## Venus OS deployment notes
 
 Prefer the MQTT backend on a NAS, server, or workstation. It keeps the MCP/HTTP
@@ -11,8 +13,11 @@ For an off-device HTTP deployment, configure an operator-owned HTTPS endpoint
 and bearer authentication. Start with device writes disabled and no Cerbo SSH
 credentials. Keep the deployment manifest, image pin, credentials, verification
 record and rollback plan with the operator's deployment configuration. The
-[deployment matrix](#deployment-matrix) and [HTTP authentication setup](#http-auth-token)
-below describe the supported transports and client configuration.
+[deployment matrix](#deployment-matrix), [HTTP authentication setup](#http-auth-token)
+and [HTTP session lifecycle](docs/http-session-security.md) describe the supported
+transports and client configuration.
+
+Docs index: [docs/README.md](docs/README.md).
 
 SSH package refresh downloads into a temporary `/data` staging directory and
 validates that `setup` exists before copying into the installed tree. It retains
@@ -43,6 +48,8 @@ the [roadmap](ROADMAP.md). The [security assurance case](docs/security-assurance
 and [quality evidence](docs/quality-evidence.md) explain the checks and their limits.
 The [OpenSSF evidence index](docs/openssf-evidence.md) separates verified evidence
 from criteria that remain open, including repository access continuity.
+The [container repeatability procedure](docs/container-repeatability.md) explains
+full-image comparison and preservation of original build provenance.
 
 <!-- ci-release-process:start -->
 ## Release process
@@ -63,31 +70,38 @@ See the [release strategy](RELEASING.md) for validation, nightly, beta, RC and s
 ### Installation
 
 The supported release channel is [GitHub Releases](https://github.com/4alvit/mcp-venus-os/releases).
-There is no `mcp-venus-os` distribution on PyPI as of 12 October 2026. Install the
-wheel from an explicitly selected stable release; installing the default Git
-branch instead selects unreleased development code.
+There is no `mcp-venus-os` distribution on PyPI as of 2 November 2026. The signed
+stable release below is [v0.2.21](https://github.com/4alvit/mcp-venus-os/releases/tag/v0.2.21).
+Use Python 3.11+, Git, the GitHub CLI, and
+[Cosign 3.1.3 or newer](docs/release-signatures.md). Review the pinned
+[source revision](https://github.com/4alvit/mcp-venus-os/tree/cb2df16965cf2032a593e7f76063f49ee130d448)
+and [release verification](https://github.com/4alvit/mcp-venus-os/actions/runs/41431013383)
+before trusting its verifier. Run these commands in a new directory:
 
 ```bash
-python -m venv .venv
+set -e
+git clone --no-checkout https://github.com/4alvit/mcp-venus-os.git release-verifier
+git -C release-verifier checkout --detach cb2df16965cf2032a593e7f76063f49ee130d448
+gh release download v0.2.21 --repo 4alvit/mcp-venus-os --dir release-v0.2.21
+python3 release-verifier/scripts/release_signing.py verify release-v0.2.21 \
+  --source-sha cb2df16965cf2032a593e7f76063f49ee130d448
+python3 -m venv .venv
 source .venv/bin/activate
-curl --fail --location --output mcp_venus_os-0.2.11-py3-none-any.whl \
-  'https://github.com/4alvit/mcp-venus-os/releases/download/v0.2.11/mcp_venus_os-0.2.11-py3-none-any.whl'
-printf '%s  %s\n' \
-  '7347a79ace876721e8b9a02acee87f276c39381746e17122b0c919f3edd19632' \
-  'mcp_venus_os-0.2.11-py3-none-any.whl' | shasum -a 256 -c - && \
-  python -m pip install ./mcp_venus_os-0.2.11-py3-none-any.whl
+python -m pip install ./release-v0.2.21/mcp_venus_os-0.2.21-py3-none-any.whl
 ```
 
-`v0.2.11` is the stable example above. `v0.2.12-*` nightly/beta/RC releases remain
-prereleases. Each release includes `SHA256SUMS` and `release-manifest.json` for
-artifact integrity and source/workflow provenance. GitHub release publication
-does not publish to PyPI, update a GHCR tag, or deploy a running server.
+Download the complete asset set, including the OCI archive and its provenance
+sidecar, even when installing only the wheel: verification requires the complete
+signed inventory. The verified wheel SHA-256 is
+`2ff82b7fab40b67187109ebe1066a3641dbfb8f00e126ca88374c1870c8d436c`.
+The [publication verification](https://github.com/4alvit/mcp-venus-os/actions/runs/41431013383)
+confirmed that all 13 public assets match the qualified RC bytes.
 
-Take the pinned digest above from a reviewed copy of this documentation that
-you trust. It was checked against the original release workflow's immutable
-artifact and the stable wheel. A checksum downloaded alongside a replacement
-wheel alone cannot authenticate its publisher; these checks rely on the trusted
-repository and workflow, not an independent publisher signature.
+Historical `v0.2.11` remains unsigned, and nightly/beta/RC releases remain
+prereleases. The final build uses the accepted RC's source and recipe with its
+own final version and signed inventory. Installing the default Git branch selects
+development code. GitHub release publication does not publish to PyPI, update a
+GHCR tag, or deploy a running server.
 
 Or for development:
 
@@ -225,7 +239,7 @@ endpoint. Verify the existing configuration and host before enabling it again.
 
 ### Container Images
 
-The reviewed publication mapping is `ghcr.io/4alvit/mcp-venus-os`. Candidate builds produce an OCI archive; approved stable bytes are promoted separately to the registry without rebuilding. Follow the [operator runbook](docs/release-workflow.md) for the versioned tag and optional `latest` update. The former main/tag-triggered GHCR and Docker Hub publishers are retired.
+The reviewed publication mapping is `ghcr.io/4alvit/mcp-venus-os`. The published `0.2.21` image contains Linux AMD64 and ARM64 variants at immutable index digest `sha256:6cf7e9b88a1e77ab6eea17e393f4e225d9e6a152f393488738bda020c64ecd48`. Candidate builds produce an OCI archive; approved stable bytes are promoted separately to the registry without rebuilding. Follow the [operator runbook](docs/release-workflow.md) for the versioned tag and optional `latest` update. The former main/tag-triggered GHCR and Docker Hub publishers are retired.
 
 ## Available Tools
 
@@ -330,6 +344,12 @@ tank/<n>/Level                                 dbus-pump tank level
   companion capability topics, and explicit caller subscriptions are preserved.
   Unused nested settings and history stay off the receive socket. Explicit broad
   caller subscriptions can opt back into that additional traffic.
+- Tank discovery: `get_tank_level()` accepts exact `tank/<n>/Level` topics,
+  where `<n>` is a nonnegative ASCII decimal integer with no sign or leading
+  zeroes (except `0`). Malformed names and additional path segments are ignored.
+  An explicit positive instance reads its own cached topic without discovering
+  unrelated tanks. Discovery remains numerically sorted and preserves the
+  existing single-tank and multiple-tank response shapes.
 - Freshness: cache entries use actual notification receipt times; tool output
   carries `stale` + `age_seconds` (threshold `MQTT_STALE_AFTER_SECONDS`, default 60).
   Each connection requests the initial tree once, then renews Venus publication
@@ -573,3 +593,9 @@ chain with normal CA/hostname verification. No physical device is contacted.
 The helper is adapted under MIT from the reviewed
 [inverter-dashboard TLS policy](https://github.com/victron-venus/inverter-dashboard)
 and [FastAPI MQTT policy](https://github.com/4alvit/fastapi-mqtt-gateway/pull/71).
+
+## Release-candidate fuzzing
+
+The target validates the production hardware-contract schema, serializes accepted contracts, and checks that invalid numeric values and missing identity evidence are denied. Identity readings are synthetic values. It creates no D-Bus, MQTT or SSH client, and it never authorizes or sends a real write. The package namespace bypasses client-export initialization; the actual hardware_contracts module is imported and instrumented.
+
+[RC-only fuzzing policy, local reproduction and failure handling](docs/fuzzing.md).

@@ -17,6 +17,10 @@ Changes use short-lived branches and reviewed pull requests into
 there is no separate permanent beta, RC or release branch. Branch/tag pushes do
 not publish stable releases. Every repository versions and releases independently.
 
+When present, `release-version-state` is a persistent allocation ledger. Retain
+it separately from development branches; never merge, rebase or reset it. See
+[ledger retention and recovery](https://github.com/victron-venus/venus-os-ci-toolkit/blob/main/docs/VERSIONING.md#durable-allocation-and-retries).
+
 The committed base version comes from `pyproject.toml`. A release preparation PR
 updates that version and any required native/package companion versions together.
 Version numbers are explicit; a commit message does not automatically select one.
@@ -41,7 +45,9 @@ The `v` prefix belongs to the Git tag, not the numeric base version.
 - **Release candidate (RC)** is an explicit maintainer request for a version ready
   for acceptance testing. Tags are `vX.Y.Z-rc.N`. Each RC reruns the required checks
   and build matrix. A code, dependency or packaging change requires a new RC.
-- **Stable** creates final-version packages from the accepted RC's exact source and recipe. It repeats all checks and platform builds, then waits for acceptance of these new bytes in the protected release environment. It records `derived_from_rc`; it does not claim unchanged RC payloads.
+- **Stable** is a separate manual promotion of one accepted RC to `vX.Y.Z`.
+  Promotion copies the verified RC payloads byte for byte; it never rebuilds them.
+  Stable publication must not be inferred from a successful branch build.
 
 Nightly and beta are previews; neither is directly promotable to stable. An RC
 may be requested without a previous beta. Channel order is a workflow policy,
@@ -131,7 +137,7 @@ does not substitute for acceptance of the selected RC.
 ## Project-specific limits
 
 - Hardware-free checks do not validate a live Venus OS device, D-Bus firmware ABI, physical sensors or in-place device upgrades.
-- Candidate packaging applies the reviewed frozen plan to pyproject.toml, the runtime version and the owned uv.lock entry. Stable uses a separately checked final build from the accepted RC source.
+- Candidate packaging applies the reviewed frozen plan to pyproject.toml, the runtime version and the owned uv.lock entry. RC payloads already contain the final package version; stable promotes their exact verified bytes, signatures and original build receipts without rebuilding.
 - OCI container assets are verified and promoted with the GitHub release. Registry and PyPI deployment must use a separately reviewed promotion adapter; CI does not update latest.
 
 Local checks run all commands in `local_checks`; missing toolchains, container
@@ -146,3 +152,7 @@ Changes to the lifecycle, required gates or version/asset mappings go through PR
 review together with the corresponding workflow changes. Update the toolkit
 template and `.release-policy.json`, then regenerate and review this document and
 the runbook. The README links here rather than duplicating the release procedure.
+
+## Release-candidate fuzzing
+
+Every RC must pass bounded, network-isolated fuzz campaigns against the exact candidate source. The release inventory includes the report and its version-plan receipt. PRs, betas, nightlies and stable builds do not run these campaigns; stable qualification verifies the accepted RC evidence. See [the shared fuzzing contract](docs/rc-fuzzing.md) and this project's `.github/fuzz.json` for targets and budgets.

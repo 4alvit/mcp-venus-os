@@ -28,11 +28,11 @@ import sys
 import tempfile
 import time
 import zipfile
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, TypedDict, cast
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 WORKFLOW = ".github/workflows/release-pipeline.yml"
 GITHUB_HOSTNAME = "github.com"
@@ -63,7 +63,10 @@ def verify_required_signatures(directory: Path, repo: str, sha: str) -> None:
     if not RELEASE_SIGNATURES_REQUIRED:
         return
     # Only signed consumers vendor this optional verifier, from the same checkout.
-    from release_signing import read_json, verify  # pylint: disable=import-outside-toplevel
+    if __package__:
+        from .release_signing import read_json, verify  # pylint: disable=import-outside-toplevel
+    else:
+        from release_signing import read_json, verify  # pylint: disable=import-outside-toplevel
 
     policy = read_json(Path(POLICY))
     if policy.get("repository") != repo or policy.get("sign_releases") is not True:
@@ -104,8 +107,10 @@ NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,199}\Z")
 REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 ASSET_CHUNK_SIZE = 1024 * 1024
 ASSET_DOWNLOAD_TIMEOUT = 900
+ASSET_UPLOAD_TIMEOUT = 900
 API_READ_TIMEOUT = 30
 API_READ_ATTEMPTS = 3
+EXECUTING_RUN_WAIT_SECONDS = 300
 
 
 class ReleaseError(RuntimeError):
@@ -118,6 +123,120 @@ class GitHubError(ReleaseError):
     def __init__(self, message: str, not_found: bool = False):
         super().__init__(message)
         self.not_found = not_found
+
+
+class AmbiguousCreate(GitHubError):
+    """Only the original versioned create call may reconcile this outcome."""
+
+
+class CreateReadback:
+    """One bounded, read-only observation after an ambiguous create response.
+
+    No GET retry resets the clock, and no URL supplied by a response is executed.
+    Bounds limit accepted response bytes; subprocess capture itself is in memory.
+    """
+
+    def __init__(self, repository: str):
+        require(bool(REPO_RE.fullmatch(repository)), "Invalid readback repository")
+        self.repo = repository
+        self.deadline = time.monotonic() + 180
+        self.remaining = 64 * 1024 * 1024
+        self.calls = 0
+        self.repository_id: int | None = None
+
+    def check(self) -> float:
+        remaining = self.deadline - time.monotonic()
+        require(remaining > 0, "Create readback deadline exceeded")
+        return remaining
+
+    def get(self, path: str) -> tuple[object, bytes]:
+        """Read an allowed route once, including explicit bounded list pages."""
+        ordinary = any(re.fullmatch(p, path, re.ASCII) for p in API_PATHS["GET"])
+        page = re.fullmatch(r"releases(?:/[1-9]\d*/assets)?\?per_page=100&page=[1-9]\d*", path)
+        attempt = re.fullmatch(r"actions/runs/[1-9]\d*/attempts/[1-9]\d*", path, re.ASCII)
+        require(ordinary or page or attempt, "Invalid create readback path")
+        require(not any(p in {".", ".."} for p in unquote(path).split("/")),
+                "Invalid create readback path")
+        self.calls += 1
+        require(self.calls <= 100, "Create readback request limit exceeded")
+        endpoint = f"repos/{self.repo}" + (f"/{path}" if path else "")
+        try:
+            result = subprocess.run(  # nosec B603, B607
+                ["gh", "api", "--hostname", GITHUB_HOSTNAME, "--include",
+                 "--method", "GET", "--", endpoint],
+                capture_output=True, check=False, timeout=min(API_READ_TIMEOUT, self.check()),
+            )
+        except subprocess.TimeoutExpired as error:
+            raise GitHubError("Create readback GET timed out") from error
+        self.check()
+        self.remaining -= len(result.stdout or b"") + len(result.stderr or b"")
+        require(self.remaining >= 0, "Create readback response limit exceeded")
+        status, body = github_http_response(result.stdout or b"")
+        require(result.returncode == 0 and status == 200, "Create readback GET failed")
+        header = (result.stdout or b"")[:len(result.stdout or b"") - len(body)]
+        return parse_json(body, "create readback"), header
+
+    def json(self, path: str) -> object:
+        """Use the same deadline for identity and ledger reads."""
+        return self.get(path)[0]
+
+    def pages(self, path: str) -> list[JSONObject]:
+        """Follow only a validated next-page number; reject duplicate IDs."""
+        records: list[JSONObject] = []
+        seen: set[int] = set()
+        page = 1
+        while True:
+            values, header = self.get(f"{path}?per_page=100&page={page}")
+            require(isinstance(values, list) and len(values) <= 100, "Invalid create inventory page")
+            values = cast(list[object], values)
+            for value in values:
+                require(isinstance(value, dict), "Invalid create inventory record")
+                value = cast(JSONObject, value)
+                identity = positive(value.get("id"), "inventory ID")
+                require(identity not in seen, "Duplicate create inventory ID")
+                seen.add(identity)
+                records.append(value)
+            links = [line.split(b":", 1)[1].strip() for line in header.splitlines()
+                     if line.lower().startswith(b"link:")]
+            require(len(links) <= 1, "Duplicate pagination header")
+            next_pages = []
+            if links:
+                for link in links[0].decode("ascii").split(","):
+                    match = re.fullmatch(r'\s*<([^<>]+)>;\s*rel="(next|prev|first|last)"\s*', link)
+                    require(match is not None, "Invalid create pagination link")
+                    if match and match[2] == "next":
+                        target = urlsplit(match[1])
+                        require(target.scheme == "https" and target.netloc == "api.github.com"
+                                and not target.fragment
+                                and parse_qs(target.query, strict_parsing=True, keep_blank_values=True)
+                                == {"per_page": ["100"], "page": [str(page + 1)]},
+                                "Unexpected create pagination target")
+                        if target.path != f"/repos/{self.repo}/{path}":
+                            numeric = re.fullmatch(
+                                r"/repositories/([1-9][0-9]*)/" + re.escape(path), target.path
+                            )
+                            require(numeric is not None, "Unexpected create pagination path")
+                            if self.repository_id is None:
+                                info = self.json("")
+                                require(isinstance(info, dict), "Invalid readback repository metadata")
+                                info = cast(JSONObject, info)
+                                name, identity = info.get("full_name"), info.get("id")
+                                require(isinstance(name, str) and bool(REPO_RE.fullmatch(name))
+                                        and name.casefold() == self.repo.casefold()
+                                        and type(identity) is int and identity > 0,
+                                        "Create readback repository identity changed")
+                                self.repository_id = cast(int, identity)
+                            require(numeric is not None and int(numeric[1]) == self.repository_id,
+                                    "Create pagination repository ID changed")
+                        next_pages.append(page + 1)
+            require(len(next_pages) <= 1, "Duplicate next-page link")
+            if not next_pages:
+                if len(values) < 100:
+                    return records
+                # A full page without Link is not proof of EOF. Probe the next
+                # explicit page within the same request/time/byte limits.
+            require(bool(values), "Empty create inventory page has a successor")
+            page += 1
 
 
 def require(condition: object, message: str) -> None:
@@ -227,6 +346,23 @@ def parse_json(data: bytes, label: str) -> object:
         raise ReleaseError(f"Invalid JSON in {label}") from exc
 
 
+def _github_http_head(data: bytes) -> tuple[int, bytes]:
+    """Validate one HTTP header block and preserve the following body bytes."""
+    separator = re.search(rb"\r?\n\r?\n", data)
+    if separator is None:
+        raise GitHubError("GitHub response headers are missing or truncated")
+    lines = data[:separator.start()].splitlines()
+    status = re.fullmatch(
+        rb"HTTP/(?:1\.[01]|2(?:\.0)?) ([1-5]\d{2})(?: [^\r\n]*)?", lines[0]
+    ) if lines else None
+    if status is None or any(
+        not re.fullmatch(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+:[^\r\n]*", line)
+        for line in lines[1:]
+    ):
+        raise GitHubError("GitHub response headers are invalid")
+    return int(status.group(1)), data[separator.end():]
+
+
 def github_http_response(stdout: bytes, paginated: bool = False) -> tuple[int, bytes]:
     """Decode protocol headers emitted by gh --include, never its error prose.
 
@@ -234,22 +370,7 @@ def github_http_response(stdout: bytes, paginated: bool = False) -> tuple[int, b
     gh normalizes those server-generated objects (including duplicate keys);
     nonpaginated bodies retain their exact bytes and strict JSON validation.
     """
-    def read_head(data: bytes) -> tuple[int, bytes]:
-        separator = re.search(rb"\r?\n\r?\n", data)
-        if separator is None:
-            raise GitHubError("GitHub response headers are missing or truncated")
-        lines = data[:separator.start()].splitlines()
-        status = re.fullmatch(
-            rb"HTTP/(?:1\.[01]|2(?:\.0)?) ([1-5]\d{2})(?: [^\r\n]*)?", lines[0]
-        ) if lines else None
-        if status is None or any(
-            not re.fullmatch(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+:[^\r\n]*", line)
-            for line in lines[1:]
-        ):
-            raise GitHubError("GitHub response headers are invalid")
-        return int(status.group(1)), data[separator.end():]
-
-    status, body = read_head(stdout)
+    status, body = _github_http_head(stdout)
     if not paginated:
         return status, body
     pages: list[object] = []
@@ -276,7 +397,7 @@ def github_http_response(stdout: bytes, paginated: bool = False) -> tuple[int, b
         if separator is None:
             raise GitHubError("GitHub response headers are missing or truncated")
         header = text[position:separator.end()].encode("utf-8", errors="surrogateescape")
-        status, _ = read_head(header)
+        status, _ = _github_http_head(header)
         position = separator.end()
     # A failed page invalidates every preceding page from the same attempt.
     return status, b""
@@ -292,6 +413,86 @@ class GitHub:
         self.workflow_scope_verified = False
         if os.environ.get("RELEASE_REQUIRE_WORKFLOW_SCOPE"):
             self.verify_publication_permissions()
+
+    @staticmethod
+    def _denied_read_diagnostic(stderr: bytes, *, include_status: bool = True) -> bool:
+        """Diagnostics may veto recovery, never establish missing resources."""
+        pattern = rb"authentication|authenticate|authorization|unauthori[sz]ed|credentials|forbidden|permission denied|access denied|rate limit|not found|x509|certificate"
+        if include_status:
+            pattern += rb"|http[ /:]*(?:401|403|404|429)(?:\D|$)"
+        return bool(re.search(pattern, stderr.lower()))
+
+
+    @classmethod
+    def _transient_read_failure(cls, result: subprocess.CompletedProcess[bytes]) -> bool:
+        """Recognize transport loss only for a failed GET process."""
+        stderr = result.stderr or b""
+        return result.returncode == 1 and not cls._denied_read_diagnostic(stderr) and bool(
+            re.search(rb"\b(?:unexpected )?eof(?:\s|$)|connection reset by peer|i/o timeout|"
+                      rb"tls handshake timeout|context deadline exceeded|client\.timeout exceeded|"
+                      rb"server closed idle connection|use of closed network connection", stderr.lower())
+        )
+
+
+    @classmethod
+    def _denied_partial_read(cls, stdout: bytes, stderr: bytes,
+                             paginated: bool = False) -> bool:
+        """A partial denial blocks retries without proving an optional absence."""
+        if not paginated:
+            # Binary and ordinary metadata bodies may contain status-shaped lines.
+            # Paginated --jq tojson bodies escape newlines; later page headers count.
+            separator = re.search(rb"\r?\n\r?\n", stdout)
+            if separator is not None:
+                header = stdout[:separator.end()]
+                try:
+                    _github_http_head(header)
+                except GitHubError:
+                    pass  # Unknown framing retains the conservative veto.
+                else:
+                    stdout = header
+        return cls._denied_read_diagnostic(stderr) or bool(re.search(
+            rb"(?:^|\n)HTTP/(?:1\.[01]|2(?:\.0)?) (?:401|403|404|429)(?:\s|$)", stdout))
+
+
+    def create_release_once(self, body: JSONObject) -> JSONObject:
+        """Versioned create only: retain typed ambiguity, never replay the POST."""
+        command = ["gh", "api", "--hostname", GITHUB_HOSTNAME, "--include",
+                   "--method", "POST", "--input", "-", "--", f"{self.base}/releases"]
+        try:
+            result = subprocess.run(  # nosec B603
+                command, input=json_bytes(body), capture_output=True, check=False, timeout=120,
+            )
+        except subprocess.TimeoutExpired as error:
+            if (self._denied_partial_read(error.stdout or b"", error.stderr or b"")
+                    or re.match(rb"HTTP/(?:1\.[01]|2(?:\.0)?) 4\d\d(?:\s|$)", error.stdout or b"")):
+                raise GitHubError("Release create timed out with a denial") from error
+            raise AmbiguousCreate("Release create response timed out") from error
+        denied = (self._denied_partial_read(result.stdout or b"", result.stderr or b"")
+                  or bool(re.match(rb"HTTP/(?:1\.[01]|2(?:\.0)?) 4\d\d(?:\s|$)", result.stdout or b"")))
+        decode_failure = result.returncode == 1 and bool(re.search(
+            rb"(?:^|:\s*)unexpected end of JSON input\s*$", result.stderr or b""))
+        transport = self._transient_read_failure(result) or decode_failure
+        try:
+            status, raw = github_http_response(result.stdout or b"")
+        except GitHubError as error:
+            if transport and not denied:
+                raise AmbiguousCreate("Release create response framing was lost") from error
+            raise GitHubError("Release create response framing failed") from error
+        if denied or 400 <= status < 500:
+            raise GitHubError("Release create was rejected")
+        if (status in {500, 502, 503, 504} and result.returncode in {0, 1}) or (
+                200 <= status < 300 and transport):
+            raise AmbiguousCreate(f"Release create outcome is ambiguous (HTTP {status})")
+        require(result.returncode == 0 and status == 201, "Unexpected release create outcome")
+        try:
+            release = parse_json(raw, "release create")
+        except ReleaseError as error:
+            # Duplicate keys/semantic failures are not response-loss permission.
+            if isinstance(error.__cause__, (json.JSONDecodeError, UnicodeDecodeError)):
+                raise AmbiguousCreate("Release create response JSON was lost") from error
+            raise
+        require(isinstance(release, dict), "Invalid release create response")
+        return cast(JSONObject, release)
 
     def verify_publication_permissions(self) -> None:
         """Fail before writes unless a classic token can publish historical workflows.
@@ -410,7 +611,10 @@ class GitHub:
         )
         endpoint = f"{self.base}/{path}".rstrip("/")
         if mode == "pages":
-            endpoint += ("&" if "?" in endpoint else "?") + "per_page=100"
+            # Large job pages can fail for partially rerun reusable workflows.
+            # Keep --paginate so smaller responses retain the full inventory.
+            page_size = 20 if path.endswith("/jobs") else 100
+            endpoint += ("&" if "?" in endpoint else "?") + f"per_page={page_size}"
         method_args = {
             "GET": ["--method", "GET"],
             "POST": ["--method", "POST"],
@@ -538,9 +742,10 @@ class GitHub:
             ) from error
         self.response(result, f"GET {endpoint}")
 
-    def upload(self, tag: str, path: Path) -> None:
-        """Upload a canonical tag's staged regular file, with no overwrite option."""
+    def upload(self, tag: str, path: Path, *, release_id: int) -> None:
+        """Upload once to the transaction's known draft, without tag lookup."""
         require(TAG_RE.fullmatch(tag), "Unsupported release upload tag")
+        release_id = positive(release_id, "release ID")
         require(
             path.is_absolute() and NAME_RE.fullmatch(path.name), "Unsafe upload path"
         )
@@ -556,23 +761,60 @@ class GitHub:
             and "#" not in str(path),
             "Upload must come from the private release staging directory",
         )
-        self.response(
+        # A draft is not returned by the published-release-by-tag endpoint.
+        # Reusing its creation ID avoids a separate GraphQL draft lookup for
+        # every file. Never accept an arbitrary upload host from response data.
+        endpoint = (
+            f"https://uploads.github.com/{self.base}/releases/{release_id}/assets"
+            f"?name={quote(path.name, safe='')}"
+        )
+        context = f"upload {tag} {path.name}"
+        try:
             # Developer/CI toolchain selected by the invoking operator via PATH.
-            subprocess.run(  # nosec B603, B607
+            result = subprocess.run(  # nosec B603, B607
                 [
                     "gh",
-                    "release",
-                    "upload",
-                    "--repo",
-                    f"github.com/{self.repo}",
-                    "--",
-                    tag,
+                    "api",
+                    "--hostname",
+                    GITHUB_HOSTNAME,
+                    "--include",
+                    "--method",
+                    "POST",
+                    "-H",
+                    "Content-Type: application/octet-stream",
+                    "--input",
                     str(parent / path.name),
+                    "--",
+                    endpoint,
                 ],
                 capture_output=True,
                 check=False,
-            ),
-            f"upload {tag} {path.name}",
+                timeout=ASSET_UPLOAD_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired as error:
+            # The server may have received the bytes. Leave the draft intact;
+            # replaying this write could replace or duplicate an existing asset.
+            raise GitHubError(
+                f"{context}: asset upload exceeded {ASSET_UPLOAD_TIMEOUT} seconds"
+            ) from error
+        try:
+            http = github_http_response(result.stdout or b"")
+        except GitHubError as error:
+            # A transport/CLI failure may precede any HTTP response. Preserve
+            # its error context, but never retry a possibly committed write.
+            self.response(result, context)
+            raise GitHubError(f"{context}: {error}") from error
+        response = self.response(result, context, http)
+        require(http[0] == 201, f"{context}: upload was not confirmed as created")
+        asset = parse_json(response, context)
+        require(isinstance(asset, dict), f"{context}: invalid asset response")
+        positive(asset.get("id"), "uploaded asset ID")
+        require(
+            asset.get("name") == path.name
+            and asset.get("state") == "uploaded"
+            and type(asset.get("size")) is int
+            and asset.get("size") == path.stat().st_size,
+            f"{context}: upload response did not confirm the staged asset",
         )
 
 
@@ -588,6 +830,21 @@ def repository_info(gh: GitHub) -> JSONObject:
     return info
 
 
+def require_fuzzing_policy(policy: JSONObject) -> None:
+    """Validate an adopted fuzz policy without importing it for legacy policies."""
+    if "fuzzing" not in policy:
+        return
+    if __package__:
+        from .release_fuzz import configuration
+    else:
+        from release_fuzz import configuration
+
+    try:
+        configuration(policy)
+    except ValueError as error:
+        raise ReleaseError(str(error)) from error
+
+
 def require_release_policy(policy: object, repo: str, qualified: bool) -> None:
     """Check policy identity, release mode, and required eligibility blockers."""
     require(isinstance(policy, dict), "Source release policy must be an object")
@@ -598,8 +855,12 @@ def require_release_policy(policy: object, repo: str, qualified: bool) -> None:
         "Source policy repository mismatch",
     )
     require(policy.get("mode") == "release", "Source policy mode must be release")
+    require_fuzzing_policy(policy)
     if "channel_validation_workflows" in policy:
-        from release_validation import channel_workflows
+        if __package__:
+            from .release_validation import channel_workflows
+        else:
+            from release_validation import channel_workflows
 
         try:
             channel_workflows(policy)
@@ -623,12 +884,38 @@ def validation_profile(policy: JSONObject, channel: str) -> JSONObject | None:
     """Keep legacy policies self-contained and require explicit new profiles."""
     if "channel_validation_workflows" not in policy:
         return None
-    from release_validation import profile
+    if __package__:
+        from .release_validation import profile
+    else:
+        from release_validation import profile
 
     try:
         return profile(policy, channel)
     except ValueError as error:
         raise ReleaseError(str(error)) from error
+
+
+def validate_fuzz_manifest(manifest: JSONObject, policy: JSONObject) -> None:
+    """Bind the optional fuzz profile and RC receipt to the immutable inventory."""
+    if "fuzzing" not in policy:
+        return
+    if __package__:
+        from .release_fuzz import profile
+    else:
+        from release_fuzz import profile
+
+    require(
+        json_bytes(manifest.get("fuzzing_profile")) == json_bytes(profile(policy, cast(str, manifest["channel"]))),
+        "Manifest fuzzing profile differs from its source policy/channel",
+    )
+    if manifest["channel"] == "rc":
+        assets = {item["name"]: item for item in cast(list[JSONObject], manifest["assets"])}
+        receipt = assets.get("release-inputs-fuzz.json", {})
+        require(
+            "fuzz-report.json" in assets and bool(receipt)
+            and manifest.get("validation_receipts") == [{"name": "release-inputs-fuzz.json", "sha256": receipt.get("sha256")}],
+            "RC fuzz validation evidence is absent from the immutable asset inventory",
+        )
 
 
 def validate_validation_manifest(manifest: JSONObject) -> None:
@@ -639,22 +926,48 @@ def validate_validation_manifest(manifest: JSONObject) -> None:
         json_bytes(manifest.get("validation_profile")) == json_bytes(expected),
         "Manifest validation profile differs from its source policy/channel",
     )
+    validate_fuzz_manifest(manifest, policy)
+
+
+def require_current_fuzzing(gh: GitHub, candidate_policy: JSONObject, current_sha: str) -> None:
+    """An adopted project cannot qualify an older RC that predates fuzzing."""
+    current = cast(JSONObject, source_policy_snapshot(gh, current_sha)["data"])
+    if "fuzzing" in current:
+        if __package__:
+            from .release_fuzz import configuration
+        else:
+            from release_fuzz import configuration
+
+        require(configuration(candidate_policy) is not None,
+                "Current release policy requires fuzzing; create a new RC after adoption")
 
 
 def validate_validation_run(
     gh: GitHub, run: JSONObject, policy: JSONObject, channel: str
 ) -> None:
     """Require the selected profile and CI gate in the exact run attempt."""
-    if validation_profile(policy, channel) is None:
+    has_profile = validation_profile(policy, channel) is not None
+    if not has_profile and "fuzzing" not in policy:
         return
-    from release_validation import check_run_jobs
+    if __package__:
+        from .release_validation import check_run_jobs
+    else:
+        from release_validation import check_run_jobs
 
     jobs = gh.pages(
         f"actions/runs/{positive(run.get('id'), 'run ID')}/attempts/{positive(run.get('run_attempt'), 'run attempt')}/jobs",
         "jobs",
     )
     try:
-        check_run_jobs(jobs, channel, cast(str, run["head_sha"]))
+        if has_profile:
+            check_run_jobs(jobs, channel, cast(str, run["head_sha"]))
+        if "fuzzing" in policy:
+            if __package__:
+                from .release_fuzz import check_run_jobs as check_fuzz_jobs
+            else:
+                from release_fuzz import check_run_jobs as check_fuzz_jobs
+
+            check_fuzz_jobs(jobs, channel, cast(str, run["head_sha"]))
     except ValueError as error:
         raise ReleaseError(str(error)) from error
 
@@ -984,6 +1297,34 @@ def validate_run_provenance(
     )
 
 
+def release_gate_ready(
+    gh: GitHub, run_id: int, sha: str, attempt: int, *, allow_pending: bool = False
+) -> bool:
+    """Require exact gate success; optionally report unfinished API metadata."""
+    jobs = gh.pages(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+    gates = [job for job in jobs if job.get("name") == "Release gate"]
+    failure = "Exactly one successful, completed Release gate is required; skipped is not a pass"
+    if not gates and allow_pending:
+        return False
+    require(len(gates) == 1, failure)
+    gate = gates[0]
+    require(gate.get("head_sha") == sha, "Release gate SHA mismatch")
+    if allow_pending and gate.get("status") in {
+        "queued",
+        "requested",
+        "pending",
+        "waiting",
+        "in_progress",
+    }:
+        require(gate.get("conclusion") is None, failure)
+        return False
+    require(
+        gate.get("status") == "completed" and gate.get("conclusion") == "success",
+        failure,
+    )
+    return True
+
+
 # Keep the independently verified provenance fields explicit at each call site.
 # pylint: disable-next=too-many-arguments
 def validate_run(
@@ -1007,18 +1348,7 @@ def validate_run(
             run.get("status") == "in_progress", "Publication run is not in progress"
         )
     if gate:
-        jobs = gh.pages(
-            f"actions/runs/{positive(run.get('id'), 'run ID')}/attempts/{attempt}/jobs",
-            "jobs",
-        )
-        gates = [job for job in jobs if job.get("name") == "Release gate"]
-        require(
-            len(gates) == 1
-            and gates[0].get("status") == "completed"
-            and gates[0].get("conclusion") == "success",
-            "Exactly one successful, completed Release gate is required; skipped is not a pass",
-        )
-        require(gates[0].get("head_sha") == sha, "Release gate SHA mismatch")
+        release_gate_ready(gh, positive(run.get("id"), "run ID"), sha, attempt)
 
 
 # Execution identity is deliberately checked again on every fresh response.
@@ -1032,13 +1362,17 @@ def wait_for_executing_run(
     attempt: int,
     gate: bool = True,
 ) -> JSONObject:
-    """Wait at most 60 seconds for Actions' aggregate status to catch up.
+    """Allow five shared minutes for Actions' run and gate metadata to catch up.
 
     A running job may still be reported as queued or waiting after environment
     approval. Those states never authorize publication: only a fresh, fully
-    bound in_progress run can pass. Completed RC validation does not wait.
+    bound in_progress run and successful prerequisite gate can pass. Missing or
+    unfinished gate metadata shares the same deadline; terminal non-success,
+    conflicting identity and duplicate gates fail immediately. Completed RC
+    validation does not wait.
     """
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + EXECUTING_RUN_WAIT_SECONDS
+    reported_status = None
     while True:
         run = cast(JSONObject, gh.api(f"actions/runs/{run_id}"))
         require(run.get("id") == run_id, "Execution run identity mismatch")
@@ -1048,19 +1382,42 @@ def wait_for_executing_run(
         require(
             run.get("conclusion") is None, "Publication run already has a conclusion"
         )
-        if status == "in_progress":
-            validate_run(gh, run, info, sha, attempt, completed=False, gate=gate)
+        if status == "in_progress" and (
+            not gate or release_gate_ready(gh, run_id, sha, attempt, allow_pending=True)
+        ):
+            require(
+                time.monotonic() < deadline,
+                f"Publication metadata was not ready within {EXECUTING_RUN_WAIT_SECONDS} seconds; "
+                f"run: {run_id}, attempt: {attempt}",
+            )
             return run
         require(
-            status in {"queued", "requested", "pending", "waiting"},
+            status in {"queued", "requested", "pending", "waiting", "in_progress"},
             f"Publication run is not active: {status!r}",
+        )
+        waiting_for = (
+            "Release gate metadata"
+            if status == "in_progress"
+            else f"aggregate status {status!r}"
+        )
+        timeout_target = (
+            "Release gate did not become successful"
+            if status == "in_progress"
+            else "Publication run did not become in_progress"
         )
         remaining = deadline - time.monotonic()
         require(
             remaining > 0,
-            f"Publication run did not become in_progress within 60 seconds; "
+            f"{timeout_target} within {EXECUTING_RUN_WAIT_SECONDS} seconds; "
             f"last status: {status!r}, run: {run_id}, attempt: {attempt}",
         )
+        if waiting_for != reported_status:
+            print(
+                f"Waiting for Actions run {run_id}, attempt {attempt}: "
+                f"{waiting_for}; at most {remaining:.0f}s remaining",
+                file=sys.stderr,
+            )
+            reported_status = waiting_for
         time.sleep(min(2, remaining))
 
 
@@ -1478,8 +1835,63 @@ def publish(
     return _publish_prepared(gh, tag, sha, directory, prerelease, body)
 
 
+def _reconcile_created_release(
+    gh: GitHub, payload: JSONObject, confirm: Callable[[CreateReadback], None],
+) -> JSONObject:
+    """Return only this invocation's empty draft to the ordinary upload path."""
+    readback = CreateReadback(gh.repo)
+    confirm(readback)
+    first = readback.pages("releases")
+    second = readback.pages("releases")
+    require({row["id"]: row.get("tag_name") for row in first}
+            == {row["id"]: row.get("tag_name") for row in second},
+            "Release inventory changed during readback")
+    matches = [row for row in second if row.get("tag_name") == payload["tag_name"]]
+    require(len(matches) == 1, "Create readback requires one matching release")
+    release_id = positive(matches[0].get("id"), "release ID")
+
+    def checked_release(value: object) -> JSONObject:
+        require(isinstance(value, dict), "Invalid create readback release")
+        value = cast(JSONObject, value)
+        require(type(value.get("id")) is int and value["id"] == release_id
+                and value.get("url") == f"https://api.github.com/repos/{gh.repo}/releases/{release_id}"
+                and value.get("published_at") is None and "published_at" in value
+                and value.get("assets") == []
+                and isinstance(value.get("author"), dict)
+                and all(type(value.get(key)) is type(expected) and value[key] == expected
+                        for key, expected in payload.items() if key != "make_latest"),
+                "Create readback release differs from the exact request")
+        positive(cast(JSONObject, value["author"]).get("id"), "release author ID")
+        return value
+
+    original = [row for row in first if row.get("tag_name") == payload["tag_name"]]
+    require(len(original) == 1, "Create readback original inventory is contradictory")
+    listed = checked_release(matches[0])
+    require(checked_release(original[0]).get("author") == listed.get("author"),
+            "Create readback listed author changed")
+    release = checked_release(readback.json(f"releases/{release_id}"))
+    require(release.get("author") == listed.get("author"), "Create readback author differs from inventory")
+    require(not readback.pages(f"releases/{release_id}/assets"), "Create readback draft is not empty")
+    tag = payload["tag_name"]
+    ref = readback.json(f"git/ref/tags/{tag}")
+    require(isinstance(ref, dict) and ref.get("ref") == f"refs/tags/{tag}"
+            and isinstance(ref.get("object"), dict)
+            and ref["object"].get("type") == "commit"
+            and ref["object"].get("sha") == payload["target_commitish"],
+            "Create readback tag source changed")
+    confirm(readback)
+    final = checked_release(readback.json(f"releases/{release_id}"))
+    require(final.get("author") == release.get("author"), "Create readback author changed")
+    require(not readback.pages(f"releases/{release_id}/assets"), "Create readback draft gained assets")
+    readback.check()
+    print(f"Reconciled the single release-create call for {gh.repo}, release {release_id}", file=sys.stderr)
+    return final
+
+
 def _publish_prepared(
-    gh: GitHub, tag: str, sha: str, directory: Path, prerelease: bool, body: str
+    gh: GitHub, tag: str, sha: str, directory: Path, prerelease: bool, body: str,
+    *, confirm_create: Callable[[CreateReadback], None] | None = None,
+    confirm_publish: Callable[[], None] | None = None,
 ) -> JSONObject:
     """Internal transaction after callers validate immutable source-bound notes.
 
@@ -1493,29 +1905,24 @@ def _publish_prepared(
     cast(
         JSONObject, gh.api("git/refs", "POST", {"ref": f"refs/tags/{tag}", "sha": sha})
     )
-    release = cast(
-        JSONObject,
-        gh.api(
-            "releases",
-            "POST",
-            {
-                "tag_name": tag,
-                "target_commitish": sha,
-                "name": tag,
-                "body": body,
-                "draft": True,
-                "prerelease": prerelease,
-                "make_latest": "false",
-            },
-        ),
-    )
+    payload: JSONObject = {"tag_name": tag, "target_commitish": sha, "name": tag,
+                           "body": body, "draft": True, "prerelease": prerelease,
+                           "make_latest": "false"}
+    if confirm_create is None:
+        release = cast(JSONObject, gh.api("releases", "POST", payload))
+    else:
+        try:
+            release = gh.create_release_once(payload)
+        except AmbiguousCreate as error:
+            print(f"{error}; checking only this call's draft without replay", file=sys.stderr)
+            release = _reconcile_created_release(gh, payload, confirm_create)
     require(
         release.get("draft") is True and release.get("tag_name") == tag,
         "Unexpected draft release response",
     )
     release_id = positive(release.get("id"), "release ID")
     for path in sorted(directory.iterdir()):
-        gh.upload(tag, path)
+        gh.upload(tag, path, release_id=release_id)
     uploaded = gh.pages(f"releases/{release_id}/assets")
     expected = {path.name: path for path in directory.iterdir()}
     require(
@@ -1525,6 +1932,16 @@ def _publish_prepared(
     )
     for item in uploaded:
         verify_uploaded_asset(gh, item, expected[cast(str, item["name"])])
+    ref = cast(JSONObject, gh.api(f"git/ref/tags/{quote(tag, safe='')}"))
+    require(
+        isinstance(ref, dict) and ref.get("ref") == f"refs/tags/{tag}"
+        and isinstance(ref.get("object"), dict)
+        and cast(JSONObject, ref["object"]).get("type") == "commit"
+        and cast(JSONObject, ref["object"]).get("sha") == sha,
+        "Tag moved before publication; draft left unpublished",
+    )
+    if confirm_publish is not None:
+        confirm_publish()
     result = cast(
         JSONObject,
         gh.api(
@@ -1698,7 +2115,10 @@ def _validate_manifest_assets(manifest: JSONObject) -> None:
 def _validate_manifest_plan(manifest: JSONObject, base_version: str) -> None:
     # Optional imports preserve the standalone legacy engine contract.
     # pylint: disable-next=import-outside-toplevel
-    from version_plan import plan_digest, validate_plan
+    if __package__:
+        from .version_plan import plan_digest, validate_plan
+    else:
+        from version_plan import plan_digest, validate_plan
 
     plan = validate_plan(
         manifest.get("version_plan"),
@@ -1968,6 +2388,7 @@ def promote(args: argparse.Namespace) -> JSONObject:
     require_release_policy(
         cast(JSONObject, policy_snapshot["data"]), gh.repo, qualified=True
     )
+    require_current_fuzzing(gh, cast(JSONObject, policy_snapshot["data"]), checked_out_sha())
     require(
         cast(
             JSONObject, cast(JSONObject, policy_snapshot["data"]).get("versioning", {})
@@ -1977,7 +2398,10 @@ def promote(args: argparse.Namespace) -> JSONObject:
     )
     if manifest.get("version_plan"):
         # pylint: disable-next=import-outside-toplevel
-        from release_state import verify_promotion_order
+        if __package__:
+            from .release_state import verify_promotion_order
+        else:
+            from release_state import verify_promotion_order
 
         verify_promotion_order(gh, cast(JSONObject, manifest["version_plan"]))
     require(
@@ -2072,7 +2496,10 @@ def promote(args: argparse.Namespace) -> JSONObject:
         if manifest.get("version_plan"):
             verify_promotion_order(gh, cast(JSONObject, manifest["version_plan"]))
             # pylint: disable-next=import-outside-toplevel
-            from release_state import begin_publication
+            if __package__:
+                from .release_state import begin_publication
+            else:
+                from release_state import begin_publication
 
             begin_publication(
                 gh,

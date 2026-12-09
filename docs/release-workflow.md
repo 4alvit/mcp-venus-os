@@ -14,10 +14,11 @@ The optional `change_scope` policy provides exact `documentation_paths`, exact
 `required_paths` for documentation used as a build input, and
 `always_validate_workflows` for independently required checks. Documentation paths
 cannot exempt source, tests, fixtures, build configuration or dependencies.
-Manual dispatch, scheduled runs and release qualification remain full. Only with
-explicit `change_scope` opt-in does a documentation-only push stop before release
-preparation, version allocation, artifact builds or publication. This does not
-change the configured nightly policy.
+Documentation-only skipping applies to PR and merge-queue validation. Main-branch
+pushes, manual dispatch, scheduled runs and release qualification retain the full
+release path, even with `change_scope` enabled. This preserves security and contract
+checks and avoids leaving an in-flight release without a replacement when the
+default branch advances. The configured nightly policy is unchanged.
 
 ## Local checks
 
@@ -35,6 +36,7 @@ Callable validation workflows:
 - `.github/workflows/release-security.yml`
 - `.github/workflows/codeql.yml`
 - `.github/workflows/dependency-review.yml`
+- `.github/workflows/container-repeatability.yml`
 
 The [release strategy](../RELEASING.md) defines versioning, channels, acceptance,
 ownership, hotfixes and rollback. This document is the operational runbook.
@@ -107,7 +109,8 @@ python3 scripts/release.py stable --rc v1.2.3-rc.1
 Approve the pending `release` environment in GitHub Actions. The publisher checks
 that reviewers are configured, verifies the RC's successful run/attempt, default
 branch ancestry, Release gate, immutable evidence and every payload checksum.
-Stable `vX.Y.Z` is a new build of the accepted RC's exact source, locks and recipe. The RC must match current HEAD. All checks and builds run again; approve the new final artifacts after acceptance. The manifest records new hashes and `derived_from_rc`. No override or force-tag option exists. Expired/missing evidence requires a new RC. A partial
+Stable `vX.Y.Z` copies the tested RC bytes without rebuilding. No override or
+force-tag option exists. Expired/missing evidence requires a new RC. A partial
 upload remains an unpublished draft; inspect it before any manual recovery.
 
 GitHub releases do not deploy production. Existing push/tag/CI deployment hooks
@@ -127,7 +130,7 @@ retrying. The tool refuses to overwrite them. Never rebuild an image for stable.
 ## Project limits and rollout requirements
 
 - Hardware-free checks do not validate a live Venus OS device, D-Bus firmware ABI, physical sensors or in-place device upgrades.
-- Candidate packaging applies the reviewed frozen plan to pyproject.toml, the runtime version and the owned uv.lock entry. Stable uses a separately checked final build from the accepted RC source.
+- Candidate packaging applies the reviewed frozen plan to pyproject.toml, the runtime version and the owned uv.lock entry. RC payloads already contain the final package version; stable promotes their exact verified bytes, signatures and original build receipts without rebuilding.
 - OCI container assets are verified and promoted with the GitHub release. Registry and PyPI deployment must use a separately reviewed promotion adapter; CI does not update latest.
 
 For public repositories, merge and verify the workflows before enabling the
@@ -157,3 +160,15 @@ References: [GitHub schedules](https://docs.github.com/en/actions/reference/work
 Run `python3 scripts/release.py prepare-version --pr` from the clean default-branch HEAD. The command refreshes tags and opens a PR with synchronized owned version fields. An existing unreleased base is retained; use `--bump minor`, `--bump major`, or `--version X.Y.Z` for explicit intent. See [version plans](VERSIONING.md) for build overlays, the dedicated allocation ledger and recovery.
 
 A local candidate package also needs the saved `.release-plan.json` at its exact source commit. Restore the `version_plan` object from the published `release-manifest.json` into a disposable checkout before `release.py package`; do not invent a tag or native counter locally. Ordinary development builds can use the project's native build command and explicitly local version identity.
+
+## Regenerating documentation scope safely
+
+Follow the [shared CI Toolkit regeneration guide](https://github.com/victron-venus/venus-os-ci-toolkit/blob/main/docs/CHANGE_SCOPE.md#regenerate-documentation-scope-safely)
+from this repository's root. It defines the supported pinned generator, required
+clean-checkout checks, and scope-only update and verification commands.
+
+The existing `toolkit_revision` fields record historical release-engine
+provenance; this narrow scope migration does not claim to replace that engine.
+The always-run workflow contract `test_release_scope.py` rejects the older
+`FORCE_FULL: 'false'` output. Main-branch release qualification stays full even
+when pull requests containing only ordinary documentation use lightweight CI.
