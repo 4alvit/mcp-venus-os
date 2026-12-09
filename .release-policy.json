@@ -4,7 +4,8 @@
     "docker-build.yml",
     "release-security.yml",
     "codeql.yml",
-    "dependency-review.yml"
+    "dependency-review.yml",
+    "container-repeatability.yml"
   ],
   "artifact_pattern": "release-assets*",
   "local_checks": [
@@ -13,7 +14,7 @@
   ],
   "notes": [
     "Hardware-free checks do not validate a live Venus OS device, D-Bus firmware ABI, physical sensors or in-place device upgrades.",
-    "Candidate packaging applies the reviewed frozen plan to pyproject.toml, the runtime version and the owned uv.lock entry. Stable uses a separately checked final build from the accepted RC source.",
+    "Candidate packaging applies the reviewed frozen plan to pyproject.toml, the runtime version and the owned uv.lock entry. RC payloads already contain the final package version; stable promotes their exact verified bytes, signatures and original build receipts without rebuilding.",
     "OCI container assets are verified and promoted with the GitHub release. Registry and PyPI deployment must use a separately reviewed promotion adapter; CI does not update latest."
   ],
   "version_file": "pyproject.toml",
@@ -25,7 +26,7 @@
   "visibility": "public",
   "single_entry_ci": true,
   "coverage": {
-    "toolkit_ref": "7282a18bd5975975ec323ac765557cf0aec6e11d",
+    "toolkit_ref": "815827a27674ca813f66757fbdba2ac60e729e26",
     "reports": [
       {
         "name": "python",
@@ -41,7 +42,7 @@
   "sign_releases": true,
   "versioning": {
     "schema": 1,
-    "promotion": "final-build",
+    "promotion": "promote-bytes",
     "files": [
       {
         "path": "pyproject.toml",
@@ -90,6 +91,36 @@
         ],
         "value": "package"
       }
+    ],
+    "toolkit_revision": "d55d9899310c9fb068fbdb36cdc42cc3f539d41c",
+    "required_build_receipts": [
+      "release-inputs-package.json",
+      "release-inputs-signature.json"
+    ]
+  },
+  "detached_provenance": [
+    {
+      "image": "mcp-venus-os-container.oci.tar",
+      "sidecar": "mcp-venus-os-container.provenance.json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ]
+    }
+  ],
+  "fuzzing": {
+    "toolkit_ref": "815827a27674ca813f66757fbdba2ac60e729e26"
+  },
+  "toolkit_revision": "d55d9899310c9fb068fbdb36cdc42cc3f539d41c",
+  "change_scope": {
+    "documentation_paths": ["GOVERNANCE.md", "ROADMAP.md", "TODO.md"],
+    "required_paths": [
+      "README.md",
+      "CHANGELOG.md"
+    ],
+    "always_validate_workflows": [
+      "release-security.yml",
+      "codeql.yml"
     ]
   }
 }

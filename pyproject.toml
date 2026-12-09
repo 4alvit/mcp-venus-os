@@ -1,6 +1,6 @@
 [project]
 name = "mcp-venus-os"
-version = "0.2.12"
+version = "0.2.23"
 description = "MCP server for Venus OS management - D-Bus, MQTT, and safety-constrained control"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,14 +17,20 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 dependencies = [
-    "fastmcp>=2.0.0",
+    "fastmcp>=3.4.10",
+    "opentelemetry-api>=1.45.1",
+    "mcp>=2.3,<3",
     "dbus-fast>=0.50.0",
     "paho-mqtt>=2.0.0",
     "pydantic>=2.8.0",
     "pydantic-settings>=2.4.0",
     "python-dotenv>=1.0.0",
+    "websockets>=17.4",
     "asyncssh>=2.24.0",
-    "cryptography>=39.0",
+    # Keep below 51: cryptography 51 deprecates DSA, and asyncssh 2.24.2 still
+    # imports it, which the error-on-warning test run treats as a failure.
+    # Raise this once asyncssh stops relying on the deprecated DSA helpers.
+    "cryptography>=39.0,<51",
 ]
 
 [project.scripts]
@@ -32,6 +38,8 @@ mcp-venus-os = "mcp_venus_os.__main__:main"
 
 [project.optional-dependencies]
 dev = [
+    "types-atheris>=3.1.0.20260630",
+    "httpx>=0.28.1",
     "pytest>=8.2.0",
     "pytest-asyncio>=0.23.0",
     "pytest-mock>=3.12.0",
@@ -42,7 +50,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools==84.0.0"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.ruff]
@@ -68,6 +76,7 @@ docstring-code-format = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests", ".github/release-tests", ".github/workflow-tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
