@@ -5,7 +5,8 @@
     "release-security.yml",
     "codeql.yml",
     "dependency-review.yml",
-    "container-repeatability.yml"
+    "container-repeatability.yml",
+    "toolkit-drift.yml"
   ],
   "artifact_pattern": "release-assets*",
   "local_checks": [
@@ -92,7 +93,7 @@
         "value": "package"
       }
     ],
-    "toolkit_revision": "d55d9899310c9fb068fbdb36cdc42cc3f539d41c",
+    "toolkit_revision": "28ff8fea84401c9b85446eafa3332af1b6d4f7db",
     "required_build_receipts": [
       "release-inputs-package.json",
       "release-inputs-signature.json"
@@ -109,11 +110,15 @@
     }
   ],
   "fuzzing": {
-    "toolkit_ref": "815827a27674ca813f66757fbdba2ac60e729e26"
+    "toolkit_ref": "28ff8fea84401c9b85446eafa3332af1b6d4f7db"
   },
-  "toolkit_revision": "d55d9899310c9fb068fbdb36cdc42cc3f539d41c",
+  "toolkit_revision": "28ff8fea84401c9b85446eafa3332af1b6d4f7db",
   "change_scope": {
-    "documentation_paths": ["GOVERNANCE.md", "ROADMAP.md", "TODO.md"],
+    "documentation_paths": [
+      "GOVERNANCE.md",
+      "ROADMAP.md",
+      "TODO.md"
+    ],
     "required_paths": [
       "README.md",
       "CHANGELOG.md"
