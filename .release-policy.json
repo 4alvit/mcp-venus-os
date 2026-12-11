@@ -27,7 +27,7 @@
   "visibility": "public",
   "single_entry_ci": true,
   "coverage": {
-    "toolkit_ref": "815827a27674ca813f66757fbdba2ac60e729e26",
+    "toolkit_ref": "28ff8fea84401c9b85446eafa3332af1b6d4f7db",
     "reports": [
       {
         "name": "python",
