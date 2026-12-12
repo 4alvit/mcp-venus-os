@@ -13,5 +13,5 @@ jobs:
     with:
       force-full: true
       use-uv-lock: true
-      python-version: '3.11'
+      python-version: '3.12'
       coverage-artifact-name: coverage-python
