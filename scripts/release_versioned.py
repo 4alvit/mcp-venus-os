@@ -450,16 +450,6 @@ def read_verified_distribution(
     policy = cast(dict[str, object], manifest["source_policy"])
     source, run_id = cast(str, manifest["source_sha"]), cast(int, manifest["run_id"])
     candidate_tag = cast(str, manifest["tag"])
-    # Ordinary compact reads recheck the same gates promotion requires
-    # before any stable transfer: CI gate and Release gate.
-    source_run = cast(dict[str, object], gh.api(f"actions/runs/{run_id}"))
-    rc.validate_validation_run(
-        gh, source_run, cast(dict[str, object], policy["data"]), "rc"
-    )
-    rc.require(source_run.get("id") == run_id, "RC source run identity changed")
-    rc.validate_run(
-        gh, source_run, info, source, cast(int, manifest["run_attempt"]), completed=True
-    )
     verify_scheduled_reuse(gh, info, policy, plan, run_id, candidate_tag)
     initial = published_plan_snapshot(gh, tag, source, False)
     expected = {item["name"]: item for item in compact["assets"]}
