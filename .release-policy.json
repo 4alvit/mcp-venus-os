@@ -6,7 +6,8 @@
     "codeql.yml",
     "dependency-review.yml",
     "container-repeatability.yml",
-    "toolkit-drift.yml"
+    "toolkit-drift.yml",
+    "workflow-syntax.yml"
   ],
   "artifact_pattern": "release-assets*",
   "local_checks": [

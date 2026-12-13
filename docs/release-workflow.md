@@ -63,6 +63,7 @@ Callable validation workflows:
 - `.github/workflows/dependency-review.yml`
 - `.github/workflows/container-repeatability.yml`
 - `.github/workflows/toolkit-drift.yml`
+- `.github/workflows/workflow-syntax.yml`
 
 This repository's generated release pipeline omits `concurrency.queue`. It still
 never cancels a running publication (`cancel-in-progress: false`), but it keeps the
