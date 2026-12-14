@@ -7,7 +7,7 @@
 # stays in placeholder state, and an unstamped artifact is refused.
 name: Version state
 'on':
-  pull_request: {}
+  workflow_dispatch: {}
   push:
     branches: [main]
 permissions:
