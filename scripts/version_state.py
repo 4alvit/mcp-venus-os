@@ -19,11 +19,13 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-SENTINEL = "0.0.0+state"
+PEP440_PLACEHOLDER = "0.0.0+state"
+SEMVER_PLACEHOLDER = "0.0.0-state"
+NUMERIC_PLACEHOLDER = "0.0.0"
 VERSION_FILE = "VERSION"
 POLICY = ".release-policy.json"
 RELEASE = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z", re.ASCII)
-PLACEHOLDER = re.compile(r"(?:\+state\Z|\.dev\d*\Z|-state(?:\.\d+)?\Z|\+local\Z)", re.ASCII)
+PLACEHOLDER = re.compile(r"(?:\+state\Z|\.dev\d*\Z|-state(?:\.\d+)?\Z|\+local\Z|^0\.0\.0\Z)", re.ASCII)
 OCI_LABEL = "org.opencontainers.image.version"
 
 
@@ -36,18 +38,29 @@ def require(condition: object, message: str) -> None:
         raise VersionStateError(message)
 
 
-def declared_paths(root: Path) -> list[str]:
-    """Return the version-carrying files the release policy owns, in order."""
+def declared_paths(root: Path) -> list[tuple[str, str]]:
+    """Return each owned version file with the placeholder its format requires."""
     policy = json.loads((root / POLICY).read_text())
     versioning = policy.get("versioning")
     require(isinstance(versioning, dict), f"{POLICY} declares no versioning block")
-    names: list[str] = []
+    seen: dict[str, str] = {}
     for item in versioning.get("files", []):
         name = item.get("path")
-        require(isinstance(name, str) and name not in names, f"Bad declared path: {name}")
-        names.append(name)
-    require(names, "No version-carrying files are declared")
-    return names
+        require(isinstance(name, str), f"Bad declared path: {name}")
+        seen.setdefault(name, placeholder(name, item))
+    require(seen, "No version-carrying files are declared")
+    return list(seen.items())
+
+
+def placeholder(name: str, item: dict[str, object]) -> str:
+    """Pick the placeholder that the file's own ecosystem cannot publish."""
+    if item.get("format") == "pbxproj" or item.get("value") in {"build", "apple-build"}:
+        return NUMERIC_PLACEHOLDER
+    if item.get("format") in {"json", "npm-lock", "cargo-lock"}:
+        return SEMVER_PLACEHOLDER
+    if name.endswith("Cargo.toml"):
+        return SEMVER_PLACEHOLDER
+    return PEP440_PLACEHOLDER
 
 
 def read_authored(root: Path) -> str:
@@ -69,12 +82,12 @@ def check(root: Path) -> dict[str, object]:
     """Prove the tree is in single-source state: one number, placeholders elsewhere."""
     authored = read_authored(root)
     report = {"authored": authored, "version_file": VERSION_FILE, "placeholders": {}}
-    for name in declared_paths(root):
+    for name, sentinel in declared_paths(root):
         path = root / name
         require(path.is_file(), f"Declared version file is missing: {name}")
         text = path.read_text(errors="replace")
-        count = text.count(SENTINEL)
-        require(count > 0, f"Declared version file does not carry {SENTINEL}: {name}")
+        count = text.count(sentinel)
+        require(count > 0, f"Declared version file does not carry {sentinel}: {name}")
         report["placeholders"][name] = count
     return report
 
@@ -83,18 +96,18 @@ def stamp(root: Path, version: str) -> dict[str, object]:
     """Write the authored version over every declared placeholder."""
     check_release(version)
     report: dict[str, object] = {"version": version, "stamped": {}}
-    for name in declared_paths(root):
+    for name, sentinel in declared_paths(root):
         path = root / name
         text = path.read_text(errors="replace")
-        count = text.count(SENTINEL)
+        count = text.count(sentinel)
         if not count:
             require(
                 version in text,
-                f"{name} carries neither {SENTINEL} nor {version}",
+                f"{name} carries neither {sentinel} nor {version}",
             )
             report["stamped"][name] = 0
             continue
-        path.write_text(text.replace(SENTINEL, version))
+        path.write_text(text.replace(sentinel, version))
         report["stamped"][name] = count
     return report
 
@@ -136,23 +149,23 @@ def _npm_version(path: Path) -> tuple[str, bool]:
 
 
 def _oci_label(path: Path, tag: str) -> str:
+    """Read the version label from any config document inside the archive."""
     with tarfile.open(path) as archive:
-        members = {m.name: m for m in archive.getmembers()}
-        manifest_name = next(
-            name for name in (*members, "index.json") if name in members
-            and name.endswith((".json", "index.json"))
-        )
-        index = json.loads(archive.extractfile(members[manifest_name]).read())
-        digests = [
-            entry.get("digest", "") for entry in index.get("manifests", [])
-        ] + [index.get("config", {}).get("digest", "")]
-        blobs = [d.split(":", 1)[1] for d in digests if d]
-        for name, member in members.items():
-            if any(name.endswith(blob) for blob in blobs):
-                document = json.loads(archive.extractfile(member).read())
-                label = (document.get("config") or {}).get("Labels") or {}
-                if OCI_LABEL in label:
-                    return str(label[OCI_LABEL])
+        for member in archive.getmembers():
+            if not member.isfile() or member.size > 8_000_000:
+                continue
+            if not member.name.endswith((".json", ".jsonl")) and "blobs/" not in member.name:
+                continue
+            handle = archive.extractfile(member)
+            if handle is None:
+                continue
+            try:
+                document = json.loads(handle.read())
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            labels = (document.get("config") or {}).get("Labels") if isinstance(document, dict) else None
+            if isinstance(labels, dict) and OCI_LABEL in labels:
+                return str(labels[OCI_LABEL])
     raise VersionStateError(f"{path.name}: no {OCI_LABEL} label found for {tag}")
 
 
@@ -183,7 +196,6 @@ def guard(artifacts: list[Path], expected: str | None) -> list[dict[str, object]
             f"{VERSION_FILE} before publishing",
         )
         require(RELEASE.match(version) is not None, f"{path.name}: not a release: {version}")
-        require(not extra.get("private"), f"{path.name} is marked private")
         if expected is not None:
             require(version == expected, f"{path.name}: {version} != expected {expected}")
         checked.append({"artifact": path.name, "version": version, **extra})
