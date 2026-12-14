@@ -326,23 +326,3 @@ Update producers and collectors together with the release installer. Projects
 using shared RC fuzzing must also pin a toolkit revision whose fuzz workflow emits
 the attempt-scoped artifact name. Updating only the publisher is deliberately
 insufficient. Previously published releases keep their original immutable evidence.
-
-## Single authored number
-
-`VERSION` holds the one authored release number in the tree. Every file declared
-under `versioning.files` carries the placeholder `0.0.0+state` instead, so a
-checkout never carries a publishable version and never needs a multi-file bump:
-
-```bash
-python3 scripts/version_state.py bump 0.3.0        # one file, one line
-python3 scripts/version_state.py check             # tree stays on the placeholder
-python3 scripts/version_state.py stamp "$(cat VERSION)"   # build-front only
-python3 scripts/version_state.py guard dist/*      # publish gate, fails closed
-```
-
-`0.0.0+state` is a PEP 440 local version identifier. PyPI must not accept local
-version identifiers, so an unstamped `python -m build` cannot be uploaded; the
-`guard` covers the same failure for registries that do not enforce the rule and
-for the container label. A release candidate still takes its full identity
-(base plus build counter) from the frozen plan, which overrides the stamped base
-for the artifact labels only.
