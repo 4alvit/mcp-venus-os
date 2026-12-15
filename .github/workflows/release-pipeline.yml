@@ -432,7 +432,7 @@ jobs:
           name: ${{ needs.prepare.outputs.plan_artifact }}
           path: .
       - name: Apply the reviewed frozen version plan
-        run: python3 scripts/version_plan.py sync --root . --plan .release-plan.json
+        run: python3 scripts/version_state.py stamp --plan .release-plan.json
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-assets*-run-${{ github.run_id }}-attempt-*
@@ -467,9 +467,9 @@ jobs:
   fuzz:
     needs: prepare
     if: ${{ needs.prepare.outputs.build == 'true' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.event.inputs.channel == 'rc' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/fuzz.yml@a9ae9fd80be29b3f4a29fa708adc78b81fe93832 # main
+    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/fuzz.yml@33c33d3a2c1108f4eb5362d2b6cf78501e59dd7e # main
     with:
-      toolkit-ref: a9ae9fd80be29b3f4a29fa708adc78b81fe93832
+      toolkit-ref: 33c33d3a2c1108f4eb5362d2b6cf78501e59dd7e
       release-plan-artifact: ${{ needs.prepare.outputs.plan_artifact }}
     permissions:
       contents: read
