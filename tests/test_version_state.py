@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import subprocess
@@ -110,15 +111,13 @@ def test_the_guard_refuses_a_path_outside_the_tree(tmp_path: Path) -> None:
     assert "outside" in result.stderr
 
 
-def test_the_readers_refuse_an_unsafe_member(workdir: Path) -> None:
+def test_the_guard_refuses_an_archive_member_with_a_traversal_path(workdir: Path) -> None:
     artifact = workdir / "demo-1.2.3.tar.gz"
     with tarfile.open(artifact, "w:gz") as archive:
         payload = b"metadata"
-        info = tarfile.TarInfo("../PKG-INFO")
+        info = tarfile.TarInfo("../package/package.json")
         info.size = len(payload)
-        archive.addfile(info, __import__("io").BytesIO(payload))
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import version_state  # noqa: PLC0415
-
-    with pytest.raises(version_state.VersionStateError, match="unsafe path"):
-        version_state._sdist_version(artifact)
+        archive.addfile(info, io.BytesIO(payload))
+    result = run("guard", str(artifact))
+    assert result.returncode == 1
+    assert "unsafe path" in result.stderr
