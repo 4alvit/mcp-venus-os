@@ -94,14 +94,11 @@
         "value": "package"
       }
     ],
-    "toolkit_revision": "be9ef2420754bc64bfe7187cf71a10ba88b5d12c",
+    "toolkit_revision": "a9ae9fd80be29b3f4a29fa708adc78b81fe93832",
     "required_build_receipts": [
       "release-inputs-package.json",
       "release-inputs-signature.json"
-    ],
-    "version_state": {
-      "file": "VERSION"
-    }
+    ]
   },
   "detached_provenance": [
     {
@@ -114,9 +111,9 @@
     }
   ],
   "fuzzing": {
-    "toolkit_ref": "be9ef2420754bc64bfe7187cf71a10ba88b5d12c"
+    "toolkit_ref": "a9ae9fd80be29b3f4a29fa708adc78b81fe93832"
   },
-  "toolkit_revision": "be9ef2420754bc64bfe7187cf71a10ba88b5d12c",
+  "toolkit_revision": "a9ae9fd80be29b3f4a29fa708adc78b81fe93832",
   "change_scope": {
     "documentation_paths": [
       "GOVERNANCE.md",
@@ -134,5 +131,8 @@
   },
   "release_concurrency": {
     "queue": "single"
+  },
+  "version_state": {
+    "file": "VERSION"
   }
 }
