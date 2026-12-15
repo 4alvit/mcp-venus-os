@@ -108,7 +108,7 @@ def test_the_guard_refuses_a_path_outside_the_tree(tmp_path: Path) -> None:
     artifact = wheel(tmp_path, "1.2.3")
     result = run("guard", str(artifact))
     assert result.returncode == 1
-    assert "outside" in result.stderr
+    assert "must be inside" in result.stderr
 
 
 def test_the_guard_refuses_an_archive_member_with_a_traversal_path(workdir: Path) -> None:
