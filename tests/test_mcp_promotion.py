@@ -24,7 +24,7 @@ class McpPromotionTests(unittest.TestCase):
         """RC wheel, runtime and lock versions can be published without a rebuild."""
         policy = json.loads((ROOT / ".release-policy.json").read_text())
         assert policy["versioning"]["promotion"] == "promote-bytes"
-        base = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+        base = (ROOT / "VERSION").read_text().strip()
         plan = version_plan.create_plan(base, "rc", 3, "a" * 40, policy, 9)
         assert plan["version"] == f"{base}-rc.3"
         with tempfile.TemporaryDirectory() as directory:
