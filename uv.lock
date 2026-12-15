@@ -1191,7 +1191,7 @@ wheels = [
 
 [[package]]
 name = "mcp-venus-os"
-version = "0.2.23"
+version = "0.0.0+state"
 source = { editable = "." }
 dependencies = [
     { name = "asyncssh" },

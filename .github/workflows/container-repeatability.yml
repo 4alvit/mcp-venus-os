@@ -32,7 +32,7 @@ jobs:
       - name: Prepare the same nonpublished diagnostic plan
         run: |
           python3 scripts/check_container_repeatability.py prepare
-          python3 scripts/version_plan.py sync --plan .release-plan.json
+          python3 scripts/version_state.py stamp --plan .release-plan.json
           mkdir release-dist
           touch release-dist/SHA256SUMS
       - name: Build both platforms with the shipping recipe and empty cache

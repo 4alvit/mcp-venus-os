@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING or __package__:
-    from . import release_provenance, version_plan
+    from . import release_provenance, version_plan, version_state
 else:
     import release_provenance
     import version_plan
+    import version_state
 
 IMAGE = "mcp-venus-os-container.oci.tar"
 
@@ -26,7 +27,8 @@ def prepare(root: Path) -> dict[str, Any]:
     source = subprocess.check_output(  # nosec B603, B607
         ["git", "rev-parse", "HEAD"], cwd=root, text=True
     ).strip()
-    base = version_plan.read_base_version(root, policy)
+    # The vendored state module is not type-checked; its values are plain strings.
+    base = version_state.base_version(root, policy)  # type: ignore[no-untyped-call]
     plan = version_plan.create_plan(base, "beta", 1, source, policy, 1)
     (root / ".release-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     return plan
