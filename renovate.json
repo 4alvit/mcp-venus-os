@@ -26,7 +26,8 @@
       ".github/requirements-build.txt",
       ".github/requirements-bandit-1.9.2.in",
       ".github/requirements-build.in",
-      ".github/requirements-fuzz.txt"
+      ".github/requirements-fuzz.txt",
+      ".github/requirements-workflow-contracts.txt"
     ]
   },
   "packageRules": [
