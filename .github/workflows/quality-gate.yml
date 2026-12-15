@@ -169,7 +169,7 @@ jobs:
       - run: 'python3 -m pip install --require-hashes --only-binary=:all: -r .github/requirements-workflow-contracts.txt'
       - run: python3 -m unittest discover -s .github/release-tests -p 'test_*.py' -v
       - name: Check every committed version field
-        run: python3 scripts/version_plan.py check-base
+        run: python3 scripts/version_state.py check
     needs:
       - scope
     if: ${{ needs.scope.outputs.run == 'true' }}
@@ -178,7 +178,7 @@ jobs:
       - scope
       - check-0
     if: ${{ needs.scope.outputs.run == 'true' }}
-    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/coverage-upload.yml@2cdf603f9933740252f038af4218c2a2547aa6a3 # main
+    uses: victron-venus/venus-os-ci-toolkit/.github/workflows/coverage-upload.yml@be9ef2420754bc64bfe7187cf71a10ba88b5d12c # main
     permissions:
       contents: read
       actions: read
