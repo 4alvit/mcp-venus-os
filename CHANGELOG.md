@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.24] - 2026-12-15
+
+### Security
+
+- Record the toolkit revision the release workflows execute and re-render the release engine from that revision, so the vendored scripts a build runs are the reviewed bytes of a named commit instead of an unrecorded set.
+- Move the PyYAML pin the workflow-contract jobs install to 6.0.5, the release whose published wheel hashes `requirements-workflow-contracts.txt` now carries.
+- No application code, runtime dependency, authentication or device-write safeguard changed since 0.2.23.
+
+### Changed
+
+- Carry one authored version: `VERSION` is the only number in the tree, and `pyproject.toml`, `src/mcp_venus_os/__init__.py` and the project entry in `uv.lock` hold their ecosystem placeholders until the frozen release plan stamps them.
+- Record the toolkit revision the release workflows run, adopt the generated workflow bundles and their lock, and re-render the release engine from that revision.
+- Apply the frozen plan with one reviewed command in place of the separate version-sync step.
+- Refresh the application dependencies, including the PyYAML pin the workflow-contract jobs install.
+
+### Upgrade
+
+Use the existing package or container update procedure, preserving local configuration and credentials. Python 3.11 remains the minimum, the MCP tool surface, authentication and device-write safeguards are unchanged, and no data or configuration migration is required. Publishing this release does not deploy it or establish live-device acceptance.
+
 ## [0.2.23] - 2026-11-26
 
 ### Security
