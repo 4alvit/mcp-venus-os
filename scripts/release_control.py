@@ -108,7 +108,7 @@ JSONObject = dict[str, object]
 ReleaseSnapshot = tuple[JSONObject, JSONObject, list[JSONObject]]
 ASSET_RESTRICTIONS: tuple[AssetRestriction, ...]
 ASSET_RESTRICTIONS = ()
-RELEASE_SIGNATURES_REQUIRED = False
+RELEASE_SIGNATURES_REQUIRED = True
 
 
 def verify_required_signatures(directory: Path, repo: str, sha: str) -> None:
