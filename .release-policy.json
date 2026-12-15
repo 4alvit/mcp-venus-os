@@ -94,7 +94,7 @@
         "value": "package"
       }
     ],
-    "toolkit_revision": "8a845706d8698e46fc3edc67cd7b8b2ce30f54de",
+    "toolkit_revision": "662fca939fe84f097ec885862abf5525b76873d6",
     "required_build_receipts": [
       "release-inputs-package.json",
       "release-inputs-signature.json"
@@ -111,9 +111,9 @@
     }
   ],
   "fuzzing": {
-    "toolkit_ref": "8a845706d8698e46fc3edc67cd7b8b2ce30f54de"
+    "toolkit_ref": "662fca939fe84f097ec885862abf5525b76873d6"
   },
-  "toolkit_revision": "8a845706d8698e46fc3edc67cd7b8b2ce30f54de",
+  "toolkit_revision": "662fca939fe84f097ec885862abf5525b76873d6",
   "change_scope": {
     "documentation_paths": [
       "GOVERNANCE.md",
