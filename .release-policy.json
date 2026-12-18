@@ -28,7 +28,7 @@
   "visibility": "public",
   "single_entry_ci": true,
   "coverage": {
-    "toolkit_ref": "4f9519d22d01dfb70ff124b69a29efdf4619c416",
+    "toolkit_ref": "519b64d280a16794c4cd47761f8466d4395fed9f",
     "reports": [
       {
         "name": "python",
@@ -94,7 +94,7 @@
         "value": "package"
       }
     ],
-    "toolkit_revision": "4f9519d22d01dfb70ff124b69a29efdf4619c416",
+    "toolkit_revision": "519b64d280a16794c4cd47761f8466d4395fed9f",
     "required_build_receipts": [
       "release-inputs-package.json",
       "release-inputs-signature.json"
@@ -111,9 +111,9 @@
     }
   ],
   "fuzzing": {
-    "toolkit_ref": "4f9519d22d01dfb70ff124b69a29efdf4619c416"
+    "toolkit_ref": "519b64d280a16794c4cd47761f8466d4395fed9f"
   },
-  "toolkit_revision": "4f9519d22d01dfb70ff124b69a29efdf4619c416",
+  "toolkit_revision": "519b64d280a16794c4cd47761f8466d4395fed9f",
   "change_scope": {
     "documentation_paths": [
       "GOVERNANCE.md",
