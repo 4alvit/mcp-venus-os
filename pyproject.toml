@@ -26,11 +26,13 @@ dependencies = [
     "pydantic-settings>=2.4.0",
     "python-dotenv>=1.0.0",
     "websockets>=17.4",
-    "asyncssh>=2.24.0",
-    # Keep below 51: cryptography 51 deprecates DSA, and asyncssh 2.24.2 still
-    # imports it, which the error-on-warning test run treats as a failure.
-    # Raise this once asyncssh stops relying on the deprecated DSA helpers.
-    "cryptography>=39.0,<51",
+    # 2.25.0 is the first release that stops importing PyCA's deprecated DSA
+    # helpers at import time (TYPE_CHECKING in crypto/misc.py, catch_warnings in
+    # crypto/dsa.py), which is what makes cryptography 51 importable under the
+    # error-on-warning test run. Do not lower this floor below the cryptography
+    # range: 2.24.2 fails collection with CryptographyDeprecationWarning.
+    "asyncssh>=2.25.0",
+    "cryptography>=51,<52",
 ]
 
 [project.scripts]

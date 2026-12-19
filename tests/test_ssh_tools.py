@@ -518,14 +518,25 @@ async def test_real_ssh_selects_trusted_rsa_among_multiple_server_keys(
     rsa_pair = asyncssh.load_keypairs([rsa])[0]
     if sha1_only:
         # Advertise a real legacy RSA/SHA-1 handshake, without altering the client.
+        # asyncssh 2.25.0 stopped offering ssh-rsa unless an operator names it, so
+        # the legacy server has to opt in before the client can refuse it.
         rsa_pair.host_key_algorithms = (b"ssh-rsa",)
-    listener = await asyncssh.create_server(
-        LocalServer,
-        "127.0.0.1",
-        0,
-        server_host_keys=[rsa_pair] if sha1_only else [ed25519, rsa_pair],
-        kex_algs=["curve25519-sha256"],
-    )
+        listener = await asyncssh.create_server(
+            LocalServer,
+            "127.0.0.1",
+            0,
+            server_host_keys=[rsa_pair],
+            server_host_key_algs=["ssh-rsa"],
+            kex_algs=["curve25519-sha256"],
+        )
+    else:
+        listener = await asyncssh.create_server(
+            LocalServer,
+            "127.0.0.1",
+            0,
+            server_host_keys=[ed25519, rsa_pair],
+            kex_algs=["curve25519-sha256"],
+        )
     known_key = rsa if trusted else asyncssh.generate_private_key("ssh-rsa", key_size=2048)
     known_hosts = tmp_path / "known_hosts"
     known_hosts.write_text(
