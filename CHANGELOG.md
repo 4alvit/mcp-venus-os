@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.25] - Unreleased
+
+### Changed
+
+- chore(deps): refresh pip-compile outputs application dependencies (#241)
+- chore(deps): update github actions and reusable workflows (#238)
+- ci: render the toolkit pin at e8b0536b (#240)
+- chore(deps): update application dependencies (#239)
+
+### Upgrade
+
+TODO(release-owner)
+
+### Security
+
+TODO(release-owner)
+
 ## [0.2.24] - 2026-12-15
 
 ### Security
