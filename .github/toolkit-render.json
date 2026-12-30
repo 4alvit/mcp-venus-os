@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "venus-os-ci-toolkit/scripts/install_release.py",
-  "revision": "6b70855d05f0fc2d731cdc3fd4ee04c05bc4ca3b",
+  "revision": "08f11af7a6d14e4a98ea0a70f0ea83fca9798da9",
   "channel": "stable",
   "files": {
     ".githooks/commit-msg": "be8170622f15f3fac8f63f93bfb11ba07e69e7499dd8e55dcff05aec9c0828c7",
@@ -55,9 +55,9 @@
     ".github/requirements-workflow-contracts.txt": "e703144716a72ea91b993b49f9741535dab4c90ee55a69009852da4f70477506",
     ".github/workflow-tests/test_merger_transport_pairing.py": "f51486ca1fe2bba780294aa733baef2ec5663a854dfcdede40ebb79a9585bac2",
     ".github/workflow-tests/test_workflow_yaml_contracts.py": "28cf5d9aad6d6a2850b027b0e2e1ee0c773208265c3784e256ed648cee8e2928",
-    ".github/workflows/ci.yml": "c358d2659107155c8a18e9cb3fc20d1a2e7be46bd5ca46953aafd5170ee3e78b",
-    ".github/workflows/quality-gate.yml": "2106a81a45598f62363be2a670209035778789ed4b424bd907455594e3aeed7d",
-    ".github/workflows/release-pipeline.yml": "9c6a17b6cba37bb6c8d055dfe1b53404b1db5a30609a611470e6a4f08f21e7fa",
+    ".github/workflows/ci.yml": "dee8a55f7aef0cd2860863095f1209a69f7dde95692cc94d2fc62983bcf88a61",
+    ".github/workflows/quality-gate.yml": "f014c4c56a35cd500d023ea4a4dd06c4164ad98b5984e077f3276a75b74b2811",
+    ".github/workflows/release-pipeline.yml": "6e5fff9d3fa6fad295ef37eacb145416f35dba41c226481ce300f729ae151b33",
     ".github/workflows/toolkit-drift.yml": "61cf33974b49e4890583695393371ab90285fa5073e45d8dd4bf12688336f8d9",
     ".gitignore": "c1233f89b35f77856da9320bb6eedc3d13932d5fbb5af7846505c05fe2314108",
     ".sonarcloud.properties": "ec7580f489603885a747f756fd622202b90f46e8bae1f69cd6ff7fd7d36fa391",
