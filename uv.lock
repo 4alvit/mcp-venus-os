@@ -111,15 +111,15 @@ wheels = [
 
 [[package]]
 name = "asyncssh"
-version = "2.25.0"
+version = "2.26.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/35/55/ba64918fc974ebd7c835d5e8ad9ddb34dd829e7269ef1ec0fdee36949700/asyncssh-2.25.0.tar.gz", hash = "sha256:361d3021960ad426a9fca3d2f07d3afbced6f4aa7d29f3c8148ac829a4fdb789", size = 672318, upload-time = "2026-12-19T00:19:28.629Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/49/e0/d1bda557cf1f41d443f62c50703dfb4bb4bc17294c1f21bf7c018aa57988/asyncssh-2.26.0.tar.gz", hash = "sha256:c6217b498d3471406abbc4a72714d987d524b71f9440d7ef16852576704d5025", size = 761788, upload-time = "2026-12-30T22:26:51.941Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5f/cd/f1b802b2ad284986ef9a296528f8f9389bc7db00619dd2fa97b3f128e91f/asyncssh-2.25.0-py3-none-any.whl", hash = "sha256:2626c70f7af6f1fece861d5cd00126cf438746f3df5260faf60c4a2dbc2b3cb4", size = 422478, upload-time = "2026-12-19T00:19:27.356Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/4e/2b4e15c9c0b062076e3d1cce7005069b90c4a6070f3dedab179c33b146f9/asyncssh-2.26.0-py3-none-any.whl", hash = "sha256:67b01cc10c41b6232c64b14614f33ccc33899748b98a690c4968aa6eec8fc430", size = 450139, upload-time = "2026-12-30T22:26:50.155Z" },
 ]
 
 [[package]]
